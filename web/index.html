@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Financial Planner</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap top-row">
+    <h1>Financial Planner</h1>
+    <div class="actions">
+      <button type="button" id="save-file">Save to file</button>
+      <button type="button" id="open-file">Open file</button>
+      <button type="button" id="blank">Start blank</button>
+      <button type="button" id="sample">Load sample</button>
+      <input type="file" id="file" accept=".json,application/json" hidden>
+    </div>
+  </div>
+</header>
+<main class="wrap">
+  <div id="message" class="message" role="status" hidden></div>
+  <section class="summary" aria-label="Plan summary">
+    <div class="summary-head">
+      <p id="verdict" class="verdict" aria-live="polite"></p>
+      <div class="toggle" role="group" aria-label="Show amounts in">
+        <button type="button" data-real="1">Today's ₹</button>
+        <button type="button" data-real="0">Future ₹</button>
+      </div>
+    </div>
+    <dl id="stats" class="stats"></dl>
+  </section>
+  <nav id="tabs" class="tabs" aria-label="Planner sections"></nav>
+  <div id="view"></div>
+  <p class="foot">Estimates from the numbers and rates you enter, not financial advice. Income tax and tax on
+    withdrawals are not calculated, so enter take-home income and after-tax returns. Your plan stays in this browser
+    unless you save it to a file.</p>
+</main>
+<script src="engine.js"></script>
+<script src="chart.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
