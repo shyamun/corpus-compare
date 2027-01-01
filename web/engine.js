@@ -26,6 +26,70 @@
   const monthly = (pct) => Math.pow(1 + pct / 100, 1 / 12) - 1;
   const grow = (pct, years) => Math.pow(1 + pct / 100, years);
 
+  // ---- income tax ----------------------------------------------------------
+  // India, new regime (section 202, Income-tax Act 2025), resident individual,
+  // tax year 2026-27. Review after every Union Budget and update the tests too.
+  const TAX = {
+    year: "2026-27",
+    slabs: [[400000, 0], [800000, 5], [1200000, 10], [1600000, 15], [2000000, 20], [2400000, 25], [Infinity, 30]],
+    rebateLimit: 1200000, // no tax up to here; just above it, tax can't exceed the excess
+    standardDeduction: 75000, // salary and pension
+    rentDeduction: 30, // % of rent
+    surcharge: [[20000000, 25], [10000000, 15], [5000000, 10]],
+    cess: 4,
+  };
+
+  function slabTax(taxable) {
+    let tax = 0, from = 0;
+    for (const [to, rate] of TAX.slabs) {
+      if (taxable > from) tax += ((Math.min(taxable, to) - from) * rate) / 100;
+      from = to;
+    }
+    return tax;
+  }
+  const afterRebate = (x) => (x <= TAX.rebateLimit ? 0 : Math.min(slabTax(x), x - TAX.rebateLimit));
+  function withSurcharge(x) {
+    const band = TAX.surcharge.find(([limit]) => x > limit);
+    const tax = afterRebate(x);
+    if (!band) return tax;
+    // marginal relief: crossing a limit can't cost more than the amount above it
+    return Math.min(tax * (1 + band[1] / 100), withSurcharge(band[0]) + x - band[0]);
+  }
+
+  /**
+   * One person's tax for a year. scale > 1 means every rupee limit in the law
+   * has risen by that factor.
+   */
+  function incomeTax({ salary = 0, rent = 0, other = 0 }, scale = 1) {
+    const standard = Math.min(salary, TAX.standardDeduction * scale);
+    const rentCut = (rent * TAX.rentDeduction) / 100;
+    const taxable = salary - standard + rent - rentCut + other;
+    const x = taxable / scale;
+    const slab = slabTax(x), tax = afterRebate(x), charged = withSurcharge(x);
+    const cess = (charged * TAX.cess) / 100;
+    return {
+      gross: salary + rent + other, standard, rentCut, taxable, slab: slab * scale, rebate: (slab - tax) * scale,
+      surcharge: (charged - tax) * scale, cess: cess * scale, total: (charged + cess) * scale,
+    };
+  }
+
+  /** Yearly income and tax at an age. keep: optional filter on income rows. */
+  function incomeAt(plan, age, keep) {
+    const P = plan.profile, R = plan.rates, t = age - P.age;
+    const people = { me: { salary: 0, rent: 0, other: 0 }, spouse: { salary: 0, rent: 0, other: 0 } };
+    let gross = 0;
+    for (const i of plan.incomes) {
+      if (keep && !keep(i)) continue;
+      if (age < or(i.from, 0) || age >= or(i.until, Math.max(P.retireAge, P.age))) continue;
+      const amount = i.amount * 12 * grow(or(i.rate, R.incomeGrowth), t);
+      gross += amount;
+      if (i.tax !== "none") people[i.who][i.tax] += amount;
+    }
+    const scale = grow(R.slabGrowth, t);
+    const me = incomeTax(people.me, scale), spouse = incomeTax(people.spouse, scale);
+    return { gross, tax: me.total + spouse.total, me, spouse };
+  }
+
   // ---- schema ------------------------------------------------------------
   // [type, default, min, max]. "rate?" / "age?" / "num?" may be blank (null).
 
@@ -39,8 +103,11 @@
       inflation: ["num", 6, -20, 50], incomeGrowth: ["num", 7, -50, 50],
       preReturn: ["num", 10, -50, 50], postReturn: ["num", 7, -50, 50],
       cashReturn: ["num", 4, -50, 50], stepUp: ["num", 5, -50, 50], loanRate: ["num", 9, 0, 60],
+      slabGrowth: ["num", 0, 0, 30],
     },
     incomes: {
+      // plans saved before tax was added hold take-home pay, so "none" is the default
+      tax: ["enum", "none", ["none", "salary", "rent", "other"]], who: ["enum", "me", ["me", "spouse"]],
       name: ["str", "Income"], amount: ["num", 0, 0, 1e12], rate: ["rate?", null, -50, 50],
       from: ["age?", null, 0, 120], until: ["age?", null, 0, 121], continues: ["bool", false],
     },
@@ -58,7 +125,7 @@
       emi: ["num", 0, 0, 1e12],
     },
     insurance: {
-      name: ["str", "Policy"], kind: ["kind", "life"], cover: ["num", 0, 0, 1e13],
+      name: ["str", "Policy"], kind: ["enum", "life", ["life", "health", "other"]], cover: ["num", 0, 0, 1e13],
       premium: ["num", 0, 0, 1e12], rate: ["num", 0, -50, 50], until: ["age?", null, 0, 121],
     },
     goals: {
@@ -67,13 +134,12 @@
     },
   };
   const LISTS = ["incomes", "expenses", "investments", "loans", "insurance", "goals"];
-  const KINDS = ["life", "health", "other"];
 
   function cleanValue(def, v) {
     const [type, dflt, min, max] = def;
     if (type === "str") return typeof v === "string" ? v.slice(0, 80) : dflt;
     if (type === "bool") return typeof v === "boolean" ? v : dflt;
-    if (type === "kind") return KINDS.includes(v) ? v : dflt;
+    if (type === "enum") return min.includes(v) ? v : dflt;
     if (type.endsWith("?") && (v === null || v === undefined || v === "")) return null;
     let n = typeof v === "string" && v.trim() !== "" ? Number(v) : v;
     if (!isNum(n)) return dflt;
@@ -161,8 +227,8 @@
         debtAtRetire = debt();
       }
 
-      const income = plan.incomes.reduce((s, i) =>
-        age >= or(i.from, 0) && age < or(i.until, retire) ? s + i.amount * grow(or(i.rate, R.incomeGrowth), t) : s, 0);
+      const earned = incomeAt(plan, age);
+      const income = earned.gross / 12, tax = earned.tax / 12;
       const expense = plan.expenses.reduce((s, e) =>
         age >= or(e.from, 0) && age < or(e.until, Infinity)
           ? s + e.amount * grow(or(e.rate, R.inflation), t) * (retired ? e.retirePct / 100 : 1) : s, 0);
@@ -170,7 +236,7 @@
         age < or(p.until, Infinity) ? s + (p.premium / 12) * grow(p.rate, t) : s, 0);
 
       const y = {
-        age, retired, income: 0, expense: 0, premium: 0, emi: 0, goal: 0,
+        age, retired, income: 0, tax: 0, expense: 0, premium: 0, emi: 0, goal: 0,
         contributed: 0, payroll: 0, skipped: 0, shortfall: 0, goalShortfall: 0, growth: 0,
         cash: 0, invested: 0, debt: 0, net: 0,
       };
@@ -197,9 +263,9 @@
           if (l.balance < EPS) { l.balance = 0; l.paidAge = age; }
         }
 
-        y.income += income; y.expense += expense; y.premium += premium; y.emi += emi;
+        y.income += income; y.tax += tax; y.expense += expense; y.premium += premium; y.emi += emi;
         cash += income;
-        y.shortfall += draw(expense + premium + emi, age);
+        y.shortfall += draw(tax + expense + premium + emi, age);
 
         // goals are paid at the start of the year they fall in
         if (m === 0) {
@@ -278,7 +344,7 @@
     let w = 0;
     const late = base.years.filter((y) => y.retired).reverse();
     for (const y of late) {
-      const net = (y.expense + y.premium + y.emi - y.income) / 12;
+      const net = (y.tax + y.expense + y.premium + y.emi - y.income) / 12;
       for (let m = 11; m >= 0; m--) w = Math.max(0, w + net + (m === 0 ? y.goal : 0)) / (1 + r);
     }
     return w;
@@ -339,11 +405,8 @@
           living += (e.amount * 12 * grow(or(e.rate, R.inflation), t) * P.familyShare) / 100 / disc(t);
         }
       }
-      for (const i of plan.incomes) {
-        if (i.continues && age >= or(i.from, 0) && age < or(i.until, P.retireAge)) {
-          familyIncome += (i.amount * 12 * grow(or(i.rate, R.incomeGrowth), t)) / disc(t);
-        }
-      }
+      const kept = incomeAt(plan, age, (i) => i.continues);
+      familyIncome += (kept.gross - kept.tax) / disc(t);
     }
     const debts = plan.loans.reduce((s, l) => s + l.balance, 0);
     const goals = plan.goals.reduce((s, g) => {
@@ -394,7 +457,7 @@
   const SAMPLE = normalize({
     profile: { age: 30, retireAge: 60, lifeAge: 85, cash: 200000, familyYears: 30, familyShare: 75 },
     incomes: [
-      { name: "Salary (take-home)", amount: 85000 },
+      { name: "Salary", amount: 90000, tax: "salary" },
     ],
     expenses: [
       { name: "Rent", amount: 22000, until: 60 },
@@ -406,7 +469,8 @@
       { name: "School fees", amount: 8000, rate: 9, from: 36, until: 52 },
     ],
     investments: [
-      { name: "EPF", balance: 300000, sip: 9000, pre: 8, lockAge: 58, payroll: true },
+      { name: "EPF, employer's share", balance: 150000, sip: 4500, pre: 8, lockAge: 58, payroll: true },
+      { name: "EPF, my share", balance: 150000, sip: 4500, pre: 8, lockAge: 58 },
       { name: "PPF", balance: 150000, sip: 5000, pre: 7, stepUp: 0, lockAge: 45 },
       { name: "Equity mutual funds", balance: 400000, sip: 15000, pre: 11, stepUp: 8 },
       { name: "Fixed deposit", balance: 200000, pre: 6.5 },
@@ -423,7 +487,7 @@
   });
 
   return {
-    SCHEMA, LISTS, SAMPLE, normalize, newRow, cleanValue, project, corpusNeeded, extraSipNeeded,
+    SCHEMA, LISTS, SAMPLE, TAX, incomeTax, incomeAt, normalize, newRow, cleanValue, project, corpusNeeded, extraSipNeeded,
     earliestRetirement, shiftInflation, shiftReturns, shiftRetirement, lifeCover, goalSip,
     compareSimulate, grow,
   };

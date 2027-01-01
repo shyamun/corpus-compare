@@ -135,7 +135,9 @@
 
   const retirementAge = () => `${plan.profile.retireAge} (retirement)`;
   const COLUMNS = {
-    incomes: [["name", "Name", { wide: true }], ["amount", "₹ a month today", { money: true }], ["rate", "Growth % a year"],
+    incomes: [["name", "Name", { wide: true }], ["tax", "Type", { options: [["salary", "Salary or pension, before tax"],
+      ["rent", "Rent received, before tax"], ["other", "Other, before tax"], ["none", "Already after tax, or tax-free"]], wide: true }],
+      ["who", "Earned by", { options: [["me", "Me"], ["spouse", "Spouse"]] }], ["amount", "₹ a month today", { money: true }], ["rate", "Growth % a year"],
       ["from", "From age", { blank: () => "now" }], ["until", "Until age", { blank: retirementAge }],
       ["continues", "Family keeps this if I die"]],
     expenses: [["name", "Name", { wide: true }], ["amount", "₹ a month today", { money: true }], ["rate", "Inflation % a year"],
@@ -143,10 +145,10 @@
       ["retirePct", "% kept in retirement"]],
     investments: [["name", "Name", { wide: true }], ["balance", "Value today ₹", { money: true }], ["sip", "Adding ₹ a month", { money: true }],
       ["stepUp", "Yearly step-up %"], ["pre", "Return % until retirement"], ["post", "Return % after"],
-      ["lockAge", "Locked until age", { blank: () => "not locked" }], ["payroll", "Paid by employer or cut before take-home pay"]],
+      ["lockAge", "Locked until age", { blank: () => "not locked" }], ["payroll", "Not paid from the income I entered"]],
     loans: [["name", "Name", { wide: true }], ["balance", "Balance left ₹", { money: true }], ["rate", "Interest % a year"],
       ["emi", "EMI ₹ a month", { money: true }]],
-    insurance: [["name", "Name", { wide: true }], ["kind", "Type"], ["cover", "Cover ₹", { money: true }],
+    insurance: [["name", "Name", { wide: true }], ["kind", "Type", { options: [["life", "Life"], ["health", "Health"], ["other", "Other"]] }], ["cover", "Cover ₹", { money: true }],
       ["premium", "Premium ₹ a year", { money: true }], ["rate", "Premium rise % a year"], ["until", "Until age", { blank: () => "for life" }]],
     goals: [["name", "Name", { wide: true }], ["cost", "Cost today ₹", { money: true }], ["rate", "Inflation % a year"], ["age", "My age then"]],
   };
@@ -157,11 +159,11 @@
       const box = el("div", { className: "row" });
       const fields = el("div", { className: "fields" });
       for (const [key, label, o] of COLUMNS[list]) {
-        if (key === "kind") {
-          const sel = el("select", { onchange: (e) => { row.kind = e.target.value; changed(); } },
-            ...[["life", "Life"], ["health", "Health"], ["other", "Other"]].map(([v, t]) => el("option", { value: v, textContent: t })));
-          sel.value = row.kind;
-          fields.append(el("label", { className: "field" }, el("span", {}, label), sel));
+        if (o && o.options) {
+          const sel = el("select", { onchange: (e) => { row[key] = e.target.value; changed(); } },
+            ...o.options.map(([v, t]) => el("option", { value: v, textContent: t })));
+          sel.value = row[key];
+          fields.append(el("label", { className: "field" + (o.wide ? " wide" : "") }, el("span", {}, label), sel));
         } else {
           fields.append(field(row, key, E.SCHEMA[list][key], label, { blank: inherited(list, key), ...o }));
         }
@@ -189,6 +191,7 @@
     return el("section", { className: "card" }, el("h2", {}, title), el("p", { className: "hint" }, hint), rows,
       el("button", { type: "button", className: "add", textContent: addLabel, onclick: () => {
         const row = E.newRow(list);
+        if (list === "incomes") row.tax = "salary";
         if (list === "goals") row.age = Math.min(plan.profile.lifeAge, plan.profile.age + 10);
         plan[list].push(row);
         addRow(row, true);
@@ -261,7 +264,7 @@
       bad("Money is locked.", `At age ${gap.age} you would have ${short(deflate(plan, gap.invested, gap.age - P.age + 1))} invested but can't reach enough of it. Keep more in cash or unlocked investments.`);
     }
     if (y0.skipped > 0.5) {
-      bad("Investing more than you have left.", `This year's plan is ${inr(y0.skipped / 12)} a month above what is left after expenses, so the projection invests less.`);
+      bad("Investing more than you have left.", `This year's plan is ${inr(y0.skipped / 12)} a month above what is left after tax and expenses, so the projection invests less.`);
     } else {
       const later = r.years.find((y) => y.skipped > 0.5);
       if (later) info("Investing gets squeezed.", `From age ${later.age} there isn't always enough left over to invest the full planned amount.`);
@@ -291,6 +294,31 @@
     return el("section", { className: "card" }, el("h2", {}, title), el("p", { className: "hint" }, hint), host);
   };
   const retireMarker = () => ({ x: plan.profile.retireAge, label: "Retire" });
+
+  function taxCard() {
+    const head = el("thead"), body = el("tbody"), big = el("p", { className: "big" });
+    const scroll = el("div", { className: "scroll" }, el("table", {}, head, body));
+    refreshers.push(() => {
+      const now = E.incomeAt(plan, plan.profile.age);
+      const people = [["Me", now.me], ["Spouse", now.spouse]].filter(([, x]) => x.gross > 0);
+      big.textContent = !people.length ? "No taxable income this year"
+        : now.tax < 0.5 ? "No income tax this year" : `${inr(now.tax)} income tax this year`;
+      scroll.hidden = !people.length;
+      head.replaceChildren(el("tr", {}, el("th", { scope: "col" }, "This year"), ...people.map(([n]) => el("th", { scope: "col" }, n))));
+      const line = (label, get) => el("tr", {}, el("td", {}, label), ...people.map(([, x]) => el("td", {}, inr(get(x)))));
+      body.replaceChildren(
+        line("Income before tax", (x) => x.gross), line("Less standard deduction", (x) => -x.standard),
+        ...(people.some(([, x]) => x.rentCut) ? [line("Less 30% of rent", (x) => -x.rentCut)] : []),
+        line("Taxable income", (x) => x.taxable), line("Tax by slab", (x) => x.slab), line("Less rebate and relief", (x) => -x.rebate),
+        ...(people.some(([, x]) => x.surcharge) ? [line("Surcharge", (x) => x.surcharge)] : []),
+        line(`Health and education cess (${E.TAX.cess}%)`, (x) => x.cess), line("Total tax", (x) => x.total),
+        line("Left after tax, a month", (x) => (x.gross - x.total) / 12));
+    });
+    return el("section", { className: "card" }, el("h2", {}, "Income tax"),
+      el("p", { className: "hint" }, `New tax regime for residents, tax year ${E.TAX.year}. Later years use the same slabs unless you set a yearly rise; the government changes them from time to time.`),
+      el("div", { className: "fields" }, field(plan.rates, "slabGrowth", E.SCHEMA.rates.slabGrowth, "Slabs rise % a year")),
+      el("div", { style: "margin-top:16px" }, big), scroll);
+  }
 
   const TABS = {
     overview: ["Overview", () => {
@@ -337,13 +365,13 @@
             series: [{ name: "Savings", color: "var(--series-1)", values: ys.map((y, i) => deflate(plan, y.cash + y.invested, i + 1)) }],
           };
         }),
-        chartCard("Money in and money out", "Yearly income against everything you pay for: expenses, EMIs, premiums and goals. Investing is not counted as spending.", () => {
+        chartCard("Money in and money out", "Yearly income against everything you pay for: income tax, expenses, EMIs, premiums and goals. Investing is not counted as spending.", () => {
           const ys = lastResult.r.years;
           return {
             xs: ys.map((y) => y.age), xLabel: "Age", marker: retireMarker(), fmt: short, fmtFull: inr, label: "Line chart of yearly income and spending by age",
             series: [
               { name: "Income", color: "var(--series-1)", values: ys.map((y, i) => deflate(plan, y.income, i)) },
-              { name: "Spending", color: "var(--series-2)", values: ys.map((y, i) => deflate(plan, y.expense + y.emi + y.premium + y.goal, i)) },
+              { name: "Spending", color: "var(--series-2)", values: ys.map((y, i) => deflate(plan, y.tax + y.expense + y.emi + y.premium + y.goal, i)) },
             ],
           };
         }),
@@ -353,9 +381,10 @@
       ];
     }],
 
-    cashflow: ["Income & expenses", () => [
-      listCard("incomes", "Income", "Use take-home pay. Income stops at retirement unless you set an until age; for rent or a pension that lasts for life, enter 120.", "Add income",
-        (row, i, a) => (row.amount ? `${inr(row.amount * 12)} this year` : "")),
+    cashflow: ["Income, tax & expenses", () => [
+      listCard("incomes", "Income", "For salary, enter the monthly amount before tax, without your employer's PF and gratuity. Income stops at retirement unless you set an until age; for rent or a pension that lasts for life, enter 120.", "Add income",
+        (row) => (row.amount ? `${inr(row.amount * 12)} a year at today's amount` : "")),
+      taxCard(),
       listCard("expenses", "Expenses", "Give each expense its own inflation, or leave it empty to use the plan's. Enter EMIs, premiums and SIPs on their own tabs, not here.", "Add expense",
         (row) => {
           const t = plan.profile.retireAge - plan.profile.age;
@@ -366,7 +395,7 @@
     ]],
 
     investments: ["Investments", () => [
-      listCard("investments", "Savings and investments", "Returns are yearly and after tax. Adding stops when you retire. Spending in retirement uses cash first, then unlocked investments.", "Add investment",
+      listCard("investments", "Savings and investments", "Returns are yearly and after tax. Tick the box for money your employer adds, or that was already cut from the income you entered. Adding stops when you retire. Spending in retirement uses cash first, then unlocked investments.", "Add investment",
         (row) => {
           const t = plan.profile.retireAge - plan.profile.age;
           if (t <= 0) return "";
@@ -435,7 +464,7 @@
           el("p", { className: "hint" }, "Percent a year. Anything without its own rate uses these, so one change here updates the whole plan. They are starting assumptions, not forecasts."),
           el("div", { className: "fields" }, r("inflation", "Inflation %"), r("incomeGrowth", "Income growth %"),
             r("preReturn", "Return until retirement %"), r("postReturn", "Return after retirement %"), r("cashReturn", "Interest on cash %"),
-            r("loanRate", "Loan interest %"), r("stepUp", "SIP step-up %"))),
+            r("loanRate", "Loan interest %"), r("stepUp", "SIP step-up %"), r("slabGrowth", "Tax slabs rise %"))),
         el("section", { className: "card" }, el("h2", {}, "Rates for each item"),
           el("p", { className: "hint" }, "Clear a box to go back to the plan rate. Insurance has no plan rate, so clearing it means no rise."),
           el("div", { className: "scroll" }, el("table", {},
@@ -445,13 +474,13 @@
 
     years: ["Year by year", () => {
       const body = el("tbody");
-      const HEAD = ["Age", "Income", "Expenses", "EMIs", "Premiums", "Goals", "Invested from income", "Employer / payroll", "Growth", "Unpaid", "Cash", "Investments", "Loans", "Net worth"];
+      const HEAD = ["Age", "Income", "Income tax", "Expenses", "EMIs", "Premiums", "Goals", "Invested from income", "Invested by employer / payroll", "Growth", "Unpaid", "Cash", "Investments", "Loans", "Net worth"];
       const data = () => lastResult.r.years.map((y, i) => [y.age,
-        ...[y.income, y.expense, y.emi, y.premium, y.goal, y.contributed, y.payroll, y.growth, y.shortfall + y.goalShortfall].map((v) => deflate(plan, v, i)),
+        ...[y.income, y.tax, y.expense, y.emi, y.premium, y.goal, y.contributed, y.payroll, y.growth, y.shortfall + y.goalShortfall].map((v) => deflate(plan, v, i)),
         ...[y.cash, y.invested, y.debt, y.net].map((v) => deflate(plan, v, i + 1))].map((v) => Math.round(v) || 0));
       refreshers.push(() => body.replaceChildren(...data().map((r) =>
         el("tr", { className: r[0] === plan.profile.retireAge ? "mark" : "" },
-          ...r.map((v, c) => el("td", { className: c === 9 && v > 0 ? "short" : "" }, c ? inr(v) : String(v)))))));
+          ...r.map((v, c) => el("td", { className: c === 10 && v > 0 ? "short" : "" }, c ? inr(v) : String(v)))))));
       return [el("section", { className: "card" },
         el("div", { className: "card-head" }, el("h2", {}, "Year by year"),
           el("button", { type: "button", textContent: "Download CSV", onclick: () =>

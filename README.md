@@ -11,6 +11,7 @@ Your plan is saved in that browser as you type. Use **Save to file** to back it 
 ## What it covers
 
 - **Income and expenses:** any number of each, with their own growth or inflation and start/end ages.
+- **Income tax:** India's new regime for tax year 2026-27, worked out separately for you and your spouse, with the standard deduction, rebate, marginal relief, surcharge and cess.
 - **Investments:** balance, monthly SIP, yearly step-up, lock-in age, and separate returns before and after retirement.
 - **Loans and insurance:** payoff age, premiums, and how much life cover your family would need.
 - **Goals:** inflated cost, whether the plan can pay for it, and the monthly SIP to reach it separately.
@@ -26,7 +27,9 @@ Your plan is saved in that browser as you type. Use **Save to file** to back it 
 - Each rate stays the same throughout the plan, apart from returns, which can change at retirement.
 - Money left over each month goes to cash. Spending uses cash first, then unlocked investments in proportion to their value.
 - If there isn't enough left to invest the planned amount, less is invested.
-- Income tax and tax on withdrawals are not calculated: enter take-home income and after-tax returns.
+- Income tax is for resident individuals on salary, pension, rent and other income taxed at slab rates. Each plan year is treated as one tax year. The slabs stay as they are unless you set a yearly rise.
+- Not calculated: tax on investment interest and capital gains (enter after-tax returns), the old regime, employer NPS deduction, home loan interest on a rented-out house, tax on employer contributions above ₹7.5 lakh, and professional tax.
+- The tax rules are in the `TAX` block at the top of `web/engine.js`. Check them after every Union Budget.
 
 Results are planning estimates, not guarantees or financial advice.
 

@@ -19,7 +19,7 @@ test("SIP matches the annuity formula", () => {
 test("money is conserved every year", () => {
   let prev = E.SAMPLE.profile.cash + E.SAMPLE.investments.reduce((s, v) => s + v.balance, 0);
   for (const y of E.project(E.SAMPLE).years) {
-    const paid = y.expense + y.premium + y.emi + y.goal - y.shortfall - y.goalShortfall;
+    const paid = y.tax + y.expense + y.premium + y.emi + y.goal - y.shortfall - y.goalShortfall;
     near(y.cash + y.invested, prev + y.growth + y.income + y.payroll - paid, 1);
     prev = y.cash + y.invested;
   }
@@ -129,6 +129,48 @@ test("life cover need", () => {
   }));
   near(c.need, 600000 + 50000 - 120000 - 100000);
   near(c.gap, 230000);
+});
+
+test("income tax: published new-regime examples", () => {
+  const taxable = (x) => E.incomeTax({ other: x });
+  assert.equal(taxable(1200000).total, 0);
+  // Income Tax Department FAQ: 12.10 lakh is 61,500 by slab, 10,000 after marginal relief (before cess)
+  near(taxable(1210000).slab, 61500, 0.01);
+  near(taxable(1210000).total, 10400, 0.01);
+  near(taxable(1600000).total, 120000 * 1.04, 0.01);
+  near(taxable(2400000).total, 300000 * 1.04, 0.01);
+  near(taxable(5000000).total, 1080000 * 1.04, 0.01);
+  near(taxable(5100000).total, 1227200, 0.01); // surcharge with marginal relief
+  near(taxable(5100000).surcharge, 70000, 0.01);
+  near(taxable(9000000).total, 2280000 * 1.1 * 1.04, 0.01);
+  near(taxable(15000000).total, 4080000 * 1.15 * 1.04, 0.01);
+  near(taxable(60000000).total, 17580000 * 1.25 * 1.04, 0.01); // 25% is the top surcharge
+  assert.equal(E.incomeTax({ salary: 1275000 }).total, 0);
+  assert.equal(E.incomeTax({ salary: 50000 }).taxable, 0);
+  assert.equal(E.incomeTax({ rent: 1000000 }).taxable, 700000);
+});
+
+test("income tax never rises by more than the extra income, plus cess", () => {
+  let prev = 0;
+  for (let x = 0; x <= 21000000; x += 5000) {
+    const t = E.incomeTax({ other: x }).total;
+    assert.ok(t >= prev - 0.01 && t - prev <= 5200.01, `jump at ${x}`);
+    prev = t;
+  }
+});
+
+test("income tax in the projection: per person, take-home untouched, slabs can rise", () => {
+  const profile = { age: 30, retireAge: 31, lifeAge: 31 };
+  const run = (incomes, rates) => E.project(plan({ profile, incomes, rates })).years;
+  const half = { amount: 100000, tax: "salary" };
+  near(run([half, { ...half, who: "spouse" }])[0].tax, 0);
+  near(run([half, half])[0].tax, E.incomeTax({ salary: 2400000 }).total);
+  near(run([{ amount: 200000 }])[0].tax, 0);
+  near(run([half, half])[1].tax, 0);
+  const both = [{ amount: 200000, tax: "salary", until: 40 }];
+  const y = run(both, { incomeGrowth: 10, slabGrowth: 10 });
+  near(y[1].tax, y[0].tax * 1.1);
+  assert.ok(run(both, { incomeGrowth: 10 })[1].tax > y[1].tax);
 });
 
 test("rate shifts move inherited and overridden rates, and leave the plan alone", () => {
