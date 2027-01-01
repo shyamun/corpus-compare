@@ -1,7 +1,7 @@
 // Run with: node --test
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const E = require("../web/engine.js");
+const E = require("../engine.js");
 
 const near = (a, b, tol = 1) => assert.ok(Math.abs(a - b) <= tol, `${a} is not within ${tol} of ${b}`);
 const zero = { inflation: 0, incomeGrowth: 0, preReturn: 0, postReturn: 0, cashReturn: 0, stepUp: 0, loanRate: 0 };

@@ -4,7 +4,7 @@ Projects your whole financial life year by year: income, expenses, savings and i
 
 ## Run
 
-Open `web/index.html` in any modern browser.
+Open https://shyamun.github.io/corpus-compare/, or open `index.html` from this folder in any modern browser.
 
 Your plan is saved in that browser as you type. Use **Save to file** to back it up or move it to another device.
 
@@ -29,7 +29,7 @@ Your plan is saved in that browser as you type. Use **Save to file** to back it 
 - If there isn't enough left to invest the planned amount, less is invested.
 - Income tax is for resident individuals on salary, pension, rent and other income taxed at slab rates. Each plan year is treated as one tax year. The slabs stay as they are unless you set a yearly rise.
 - Not calculated: tax on investment interest and capital gains (enter after-tax returns), the old regime, employer NPS deduction, home loan interest on a rented-out house, tax on employer contributions above ₹7.5 lakh, and professional tax.
-- The tax rules are in the `TAX` block at the top of `web/engine.js`. Check them after every Union Budget.
+- The tax rules are in the `TAX` block at the top of `engine.js`. Check them after every Union Budget.
 
 Results are planning estimates, not guarantees or financial advice.
 
@@ -37,8 +37,8 @@ Results are planning estimates, not guarantees or financial advice.
 
 | File | Purpose |
 |---|---|
-| `web/engine.js` | All calculations, no page access |
-| `web/app.js`, `web/chart.js` | Screens and charts |
+| `engine.js` | All calculations, no page access |
+| `app.js`, `chart.js` | Screens and charts |
 | `tests/engine.test.js` | Calculation tests; run `node --test` (Node 20+) |
 
 ## Original desktop app
